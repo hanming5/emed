@@ -207,9 +207,12 @@ func (f *FileOperations) copyDirectory(src, dst string) error {
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
 
-		if entry.IsDir() {
+		switch {
+		case entry.Type()&os.ModeSymlink != 0:
+			err = copySymlink(srcPath, dstPath)
+		case entry.IsDir():
 			err = f.copyDirectory(srcPath, dstPath)
-		} else {
+		default:
 			err = f.copyFile(srcPath, dstPath)
 		}
 
@@ -219,6 +222,16 @@ func (f *FileOperations) copyDirectory(src, dst string) error {
 	}
 
 	return nil
+}
+
+// copySymlink recreates the symlink at src as dst with the same target,
+// so links to directories and dangling links are copied like cp -r does.
+func copySymlink(src, dst string) error {
+	target, err := os.Readlink(src)
+	if err != nil {
+		return err
+	}
+	return os.Symlink(target, dst)
 }
 
 // ValidatePath checks if a path is within the working directory.

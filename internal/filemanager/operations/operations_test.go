@@ -208,6 +208,42 @@ func TestCopyPathDirectory(t *testing.T) {
 	assertExists(t, filepath.Join(src, "a.txt"))
 }
 
+func TestCopyPathDirectoryKeepsSymlinks(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	dst := filepath.Join(root, "dst")
+	writeFile(t, filepath.Join(src, "lib", "mod.txt"), "mod")
+	writeFile(t, filepath.Join(src, "a.txt"), "a")
+
+	links := map[string]string{
+		"lib64":    "lib",
+		"a-link":   "a.txt",
+		"dangling": "missing.txt",
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(src, name)); err != nil {
+			t.Fatalf("symlink failed: %v", err)
+		}
+	}
+
+	if err := New(root).CopyPath(src, dst); err != nil {
+		t.Fatalf("copy failed: %v", err)
+	}
+
+	for name, target := range links {
+		got, err := os.Readlink(filepath.Join(dst, name))
+		if err != nil {
+			t.Fatalf("%s is not a symlink in the copy: %v", name, err)
+		}
+		if got != target {
+			t.Fatalf("%s points to %q, want %q", name, got, target)
+		}
+	}
+	if got := readFile(t, filepath.Join(dst, "lib64", "mod.txt")); got != "mod" {
+		t.Fatalf("lib64/mod.txt content = %q", got)
+	}
+}
+
 func TestCopyPathIntoItself(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "dir")
