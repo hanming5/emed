@@ -244,6 +244,34 @@ func TestCopyPathDirectoryKeepsSymlinks(t *testing.T) {
 	}
 }
 
+func TestCopyPathSymlinkCopiesTheLink(t *testing.T) {
+	// "." is the important case: following a link to its own parent directory
+	// makes the copy recurse into itself.
+	for _, target := range []string{".", "a.txt", "missing.txt"} {
+		t.Run(target, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "a.txt"), "a")
+			src := filepath.Join(root, "link")
+			dst := filepath.Join(root, "link_1")
+			if err := os.Symlink(target, src); err != nil {
+				t.Fatalf("symlink failed: %v", err)
+			}
+
+			if err := New(root).CopyPath(src, dst); err != nil {
+				t.Fatalf("copy failed: %v", err)
+			}
+
+			got, err := os.Readlink(dst)
+			if err != nil {
+				t.Fatalf("the copy is not a symlink: %v", err)
+			}
+			if got != target {
+				t.Fatalf("copy points to %q, want %q", got, target)
+			}
+		})
+	}
+}
+
 func TestCopyPathIntoItself(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "dir")

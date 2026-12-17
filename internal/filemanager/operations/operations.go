@@ -117,14 +117,19 @@ func (f *FileOperations) RenamePath(oldPath, newName string) error {
 
 // CopyPath copies a file or directory from source to destination.
 // The destination can not be the source itself or a path inside it.
+// If the source is a symlink, the link itself is copied, not its target.
 func (f *FileOperations) CopyPath(src, dst string) error {
-	srcInfo, err := os.Stat(src)
+	srcInfo, err := os.Lstat(src)
 	if err != nil {
 		return err
 	}
 
 	if pathutil.IsWithin(src, dst) {
 		return fmt.Errorf("cannot copy %s into itself", filepath.Base(src))
+	}
+
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return copySymlink(src, dst)
 	}
 
 	if srcInfo.IsDir() {
