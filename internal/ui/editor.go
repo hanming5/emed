@@ -29,6 +29,8 @@ type EditorTab struct {
 	searchBar          *SearchBar
 	searchVisible      bool
 	container          *tview.Flex
+	revision           uint64 // grows with every change, also back to unmodified
+	onChange           func()
 }
 
 // GetID returns the unique identifier for this editor tab.
@@ -52,6 +54,10 @@ func (t *EditorTab) GetContent() tview.Primitive {
 // SetModified sets the modified state of the editor tab.
 func (t *EditorTab) SetModified(modified bool) {
 	t.modified = modified
+	t.revision++
+	if t.onChange != nil {
+		t.onChange()
+	}
 }
 
 // IsModified returns whether the editor tab has unsaved changes.
@@ -96,6 +102,7 @@ type Editor struct {
 	onSelectionChange   func(path string, text string, startRow, startCol, endRow, endCol int)
 	onFileSaved         func(path string)
 	onTabPathChanged    func(oldPath, newPath string)
+	onDocumentsChanged  func()
 	rootPath            string
 	fileChangeHandler   *components.FileChangeHandler
 	dialogManager       *EditorDialogManager
@@ -197,6 +204,7 @@ func NewEditor() *Editor {
 		if e.onTabClosed != nil && path != "" {
 			e.onTabClosed(path)
 		}
+		e.notifyDocumentsChanged()
 		e.UpdateTabBar()
 	})
 
@@ -327,6 +335,7 @@ func (e *Editor) OpenFile(path string) {
 		searchBar:          searchBar,
 		searchVisible:      false,
 		container:          container,
+		onChange:           e.notifyDocumentsChanged,
 	}
 
 	e.setupSearchBar(tab)
@@ -496,6 +505,7 @@ func (e *Editor) OpenFilePreview(path string) bool {
 		searchBar:          searchBar,
 		searchVisible:      false,
 		container:          container,
+		onChange:           e.notifyDocumentsChanged,
 	}
 
 	e.setupSearchBar(tab)
@@ -578,6 +588,7 @@ func (e *Editor) NewDocument() {
 		searchBar:          searchBar,
 		searchVisible:      false,
 		container:          container,
+		onChange:           e.notifyDocumentsChanged,
 	}
 
 	e.setupSearchBar(tab)
@@ -851,6 +862,7 @@ func (e *Editor) UpdateFilePath(oldPath, newPath string) {
 		if tab.path == oldPath {
 			tab.path = newPath
 			e.tabsMu.Unlock()
+			e.notifyDocumentsChanged()
 			e.UpdateTabBar()
 			return
 		}
@@ -892,6 +904,19 @@ func (e *Editor) SetOnSelectionChange(handler func(path string, text string, sta
 // SetOnFileSaved sets a callback for when a file is saved.
 func (e *Editor) SetOnFileSaved(handler func(path string)) {
 	e.onFileSaved = handler
+}
+
+// SetOnDocumentsChanged sets a callback for when the content, the path or the
+// modified state of any tab changes. It runs with the tabs locked, so it must
+// not call the editor.
+func (e *Editor) SetOnDocumentsChanged(handler func()) {
+	e.onDocumentsChanged = handler
+}
+
+func (e *Editor) notifyDocumentsChanged() {
+	if e.onDocumentsChanged != nil {
+		e.onDocumentsChanged()
+	}
 }
 
 // HasTabs returns true if there are any open editor tabs.
