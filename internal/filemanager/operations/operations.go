@@ -117,14 +117,19 @@ func (f *FileOperations) RenamePath(oldPath, newName string) error {
 
 // CopyPath copies a file or directory from source to destination.
 // The destination can not be the source itself or a path inside it.
+// If the source is a symlink, the link itself is copied, not its target.
 func (f *FileOperations) CopyPath(src, dst string) error {
-	srcInfo, err := os.Stat(src)
+	srcInfo, err := os.Lstat(src)
 	if err != nil {
 		return err
 	}
 
 	if pathutil.IsWithin(src, dst) {
 		return fmt.Errorf("cannot copy %s into itself", filepath.Base(src))
+	}
+
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return copySymlink(src, dst)
 	}
 
 	if srcInfo.IsDir() {
@@ -207,9 +212,12 @@ func (f *FileOperations) copyDirectory(src, dst string) error {
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
 
-		if entry.IsDir() {
+		switch {
+		case entry.Type()&os.ModeSymlink != 0:
+			err = copySymlink(srcPath, dstPath)
+		case entry.IsDir():
 			err = f.copyDirectory(srcPath, dstPath)
-		} else {
+		default:
 			err = f.copyFile(srcPath, dstPath)
 		}
 
@@ -219,6 +227,16 @@ func (f *FileOperations) copyDirectory(src, dst string) error {
 	}
 
 	return nil
+}
+
+// copySymlink recreates the symlink at src as dst with the same target,
+// so links to directories and dangling links are copied like cp -r does.
+func copySymlink(src, dst string) error {
+	target, err := os.Readlink(src)
+	if err != nil {
+		return err
+	}
+	return os.Symlink(target, dst)
 }
 
 // ValidatePath checks if a path is within the working directory.
